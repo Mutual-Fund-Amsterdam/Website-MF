@@ -1,7 +1,6 @@
 import type {DailyQuotes, FundNumber, FundHistoryPoint, PricePoint, Snapshot} from "./types";
 import {bankControl, bankValue} from "./ledger.ts";
 import {modelSplits,modelHoldingsAt,splitSafeReturn} from "./history-splits.ts";
-import {unsettledCashPeriods} from "./dated-book";
 import {currentFundHistory} from "./current-fund-history";
 import {currentBookPoint} from "./book-valuation";
 import {fundUnitsAt} from "./fund-units";
@@ -216,8 +215,7 @@ export function estimatedFundHistory(snapshot:Snapshot,quotes:DailyQuotes|null,f
    output.set(p.date,{date:p.date,nav,lowNav:isAnchor?nav:Math.min(a,b),highNav:isAnchor?nav:Math.max(a,b),flatNav:isAnchor?nav:a,marketNav:isAnchor?nav:b,estimated:!isAnchor||modelDates.has(p.date),priceCoverage:Math.max(0,Math.min(1,p.coverage))});
   }
  }
- const gaps=unsettledCashPeriods(snapshot,fund);
- return [...output.values()].filter(p=>!gaps.some(g=>p.date>=g.from&&p.date<g.until)||references.some(r=>r.date===p.date)).sort((a,b)=>a.date.localeCompare(b.date)).map(p=>{
+ return [...output.values()].sort((a,b)=>a.date.localeCompare(b.date)).map(p=>{
   const units=cutoff&&p.date<cutoff?anchors.filter(a=>a.date<=p.date).at(-1)?.totalUnits:fundUnitsAt(snapshot,fund,p.date);
   const legacyNav=p.date===archiveStart&&archive!==original?original.find(a=>a.date===archiveStart)?.nav:undefined;
   return {...p,...(legacyNav?{legacyNav}:{}),...(units?{totalUnits:units,fundValue:units*p.nav}:{})};
