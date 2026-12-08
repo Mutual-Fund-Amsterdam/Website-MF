@@ -46,6 +46,14 @@ export function applyUnitLedger(snapshot:Snapshot,sheets:InputSheet[]){
     (rates[c]??=[]).push({date,close});
    }
   }
+  // The editable Cash rows are the current account statements. A correction
+  // on the same date replaces the export's historical copy of that observation.
+  for(const row of sheets.find(sheet=>sheet.sheet==='Cash')?.data.slice(5)??[]){
+   if(![1,2,3].includes(Number(row[1]))||!row[2])continue;
+   const fund=Number(row[1]) as FundNumber,account=txt(row[2]),currency=txt(row[3]),date=day(row[4]),amount=Number(row[5]);
+   if(!validDay(date)||row[5]==null||!Number.isFinite(amount))throw Error('Ongeldige absolute kasstand op Cash.');
+   balances.set([fund,account,currency,date].join('|'),{fund,account,currency,date,amount});
+  }
   snapshot.cashObservations=[...balances.values()];snapshot.referenceFx=rates;
  }
  const sheet=sheets.find(s=>s.sheet==='Koersen');

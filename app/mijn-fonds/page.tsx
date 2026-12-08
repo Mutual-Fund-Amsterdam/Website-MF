@@ -92,7 +92,7 @@ export default async function FundPage({ searchParams }: { searchParams: Promise
 
     {!snapshot.unitLedger&&bookIssues.length>0&&<p className={styles.notice}>Een deel van de historische cijfers is nog niet beschikbaar.</p>}
 
-    {unsettledCashPeriods(snapshot,fund).map(g=><p className={styles.notice} key={g.currency+g.from}>De historische fonds- en ledenwaarden vanaf {date(g.from)} tot de bevestigde stand van {date(g.until)} ontbreken. De afwikkeling in {g.currency} sluit nog niet aan op de brokerstand.</p>)}
+    {unsettledCashPeriods(snapshot,fund).map(g=><p className={styles.notice} key={g.account+g.currency+g.from}>De historische fonds- en ledenwaarden vanaf {date(g.from)} tot de bevestigde stand van {date(g.until)} ontbreken. De boekingen op {g.account} in {g.currency} verklaren het verschil tussen de twee saldi nog niet volledig.</p>)}
     {ownFund && <MemberChart points={history} unavailableReason={cashIssues.length ? "De actuele waarde is nog niet beschikbaar." : undefined}/>}
 
     <section className={styles.panel}><div className={styles.sectionHeader}><div><p className="eyebrow">Fonds {fund}</p><h2>Actuele portefeuille.</h2></div><span className={styles.dataTag}>{positions.length} posities</span></div>

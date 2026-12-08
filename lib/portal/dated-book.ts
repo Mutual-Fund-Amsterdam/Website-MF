@@ -51,9 +51,11 @@ export function datedBookHistory(s:Snapshot,q:DailyQuotes,f:FundNumber):FundHist
  }
  for(const e of s.transactions??[])if(e.fund===f&&e.source.startsWith("Invoer:"))moves.push({date:e.date,account:"ING",currency:"EUR",amount:e.amount});
  const start=[s.input?.cutoff??"",s.unitLedger.asOf[f],accounts.has("Verplichtingen|EUR")?"":cash.payablesAsOf??"",...Array.from(accounts.values(),rows=>rows[0].date)].sort().at(-1)!;
+ const gaps=unsettledCashPeriods(s,f);
  const result:FundHistoryPoint[]=[];
  for(let ms=Date.parse(start);ms<=latest;ms+=DAY){
   const date=new Date(ms).toISOString().slice(0,10);
+  if(gaps.some(g=>date>=g.from&&date<g.until))continue;
   let value=accounts.has("Verplichtingen|EUR")?0:-(cash.payablesEur??0);
   for(const [ticker,p] of positions){
    let qty=p.quantity;
@@ -80,19 +82,27 @@ export function datedBookHistory(s:Snapshot,q:DailyQuotes,f:FundNumber):FundHist
  return result;
 }
 
-// A foreign-currency settlement cannot be carried forward as a confirmed
-// balance when the next statement proves a missing conversion or transfer.
+// Two statements that cannot be bridged leave the dates between them uncertain.
 export function unsettledCashPeriods(s:Snapshot,f:FundNumber){
- const rows=(s.cashObservations??[]).filter(o=>o.fund===f&&o.account==="Broker"&&o.currency!=="EUR");
- const periods:{from:string;until:string;currency:string}[]=[];
- for(const currency of new Set(rows.map(o=>o.currency))){
-  const checkpoints=rows.filter(o=>o.currency===currency).sort((a,b)=>a.date.localeCompare(b.date));
-  for(let i=1;i<checkpoints.length;i++){
-   const left=checkpoints[i-1],right=checkpoints[i];
-   const moves=(s.ledger?.broker??[]).filter(e=>e.fund===f&&e.processing!=="Negeren"&&e.cashCurrency===currency&&e.cashDelta!=null)
-    .map(e=>({date:e.settlementDate||e.date,amount:e.cashDelta!})).filter(e=>e.date>left.date&&e.date<=right.date).sort((a,b)=>a.date.localeCompare(b.date));
-   if(moves.length&&Math.abs(left.amount+moves.reduce((n,e)=>n+e.amount,0)-right.amount)>.01)
-    periods.push({from:moves[0].date,until:right.date,currency});
+ const accounts=new Map<string,CashObservation[]>();
+ for(const row of s.cashObservations??[]){
+  if(row.fund!==f||!(row.account==='ING'||row.account==='Broker'&&row.currency!=='EUR'))continue;
+  const key=row.account+'|'+row.currency;
+  const group=accounts.get(key)??[];group.push(row);accounts.set(key,group);
+ }
+ const periods:{from:string;until:string;currency:string;account:string}[]=[];
+ for(const group of accounts.values()){
+  const {account,currency}=group[0];
+  const moves=account==='ING'?(s.transactions??[]).filter(e=>e.fund===f&&e.source.startsWith('Invoer:')).map(e=>({date:e.date,amount:e.amount})):
+   (s.ledger?.broker??[]).filter(e=>e.fund===f&&e.processing!=='Negeren'&&e.cashCurrency===currency&&e.cashDelta!=null).map(e=>({date:e.settlementDate||e.date,amount:e.cashDelta!}));
+  group.sort((a,b)=>a.date.localeCompare(b.date));
+  for(let i=1;i<group.length;i++){
+   const left=group[i-1],right=group[i];
+   const between=moves.filter(e=>e.date>left.date&&e.date<=right.date).sort((a,b)=>a.date.localeCompare(b.date));
+   if(Math.abs(left.amount+between.reduce((n,e)=>n+e.amount,0)-right.amount)<0.010001)continue;
+   const nextDay=new Date(Date.parse(left.date)+DAY).toISOString().slice(0,10);
+   const from=account==='Broker'&&left.amount===0&&between.length?between[0].date:nextDay;
+   if(from<right.date)periods.push({from,until:right.date,currency,account});
   }
  }
  return periods;

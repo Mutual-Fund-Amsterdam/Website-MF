@@ -23,10 +23,12 @@ const s={positions:[p],cash:[{fund:1,payablesEur:0}],transactions:[{fund:1,date:
 let days=datedBookHistory(s,q,1);
 assert.deepEqual(days.map(d=>Math.round(d.nav)),[160,160,160,160]);
 s.cashObservations.push(obs('ING','EUR',monday,40));
+assert.equal(datedBookHistory(s,q,1).some(d=>d.date===sat),false);
+s.transactions.push({fund:1,date:monday,units:0,source:'Invoer:test',amount:-60});
 days=datedBookHistory(s,q,1);
 assert.equal(days.find(d=>d.date===sat).nav,160);assert.equal(days.at(-1).nav,130);
 s.cashObservations.push(obs('Broker','USD',friday,0),obs('Broker','USD',monday,0));
 s.ledger.broker.push(trade(sat,'Sell',-1,120));
-assert.deepEqual(unsettledCashPeriods(s,1),[{from:sat,until:monday,currency:'USD'}]);
+assert.deepEqual(unsettledCashPeriods(s,1),[{from:sat,until:monday,currency:'USD',account:'Broker'}]);
 assert.deepEqual(unsettledCashPeriods(s,2),[]);
 console.log('Kostprijs, handelsdata, valutadatum, kascorrecties, weekenden en onvolledige afwikkeling gecontroleerd.');

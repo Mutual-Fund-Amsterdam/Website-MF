@@ -4,10 +4,10 @@
   "private": true,
   "scripts": {
     "dev": "node scripts/preview-dev.mjs",
-    "build": "next build",
+    "build": "node scripts/test-portfolio.mjs && next build",
     "start": "next start",
     "lint": "eslint .",
-    "test:portefeuille": "node --import ./scripts/register-types.mjs scripts/verify-position-reconciliation.mjs"
+    "test:portefeuille": "node scripts/test-portfolio.mjs"
   },
   "dependencies": {
     "@fontsource/fraunces": "^5.2.9",
