@@ -1,6 +1,7 @@
 import type {DailyQuotes, FundNumber, FundHistoryPoint, PricePoint, Snapshot} from "./types";
 import {bankControl, bankValue} from "./ledger.ts";
 import {modelSplits,modelHoldingsAt,splitSafeReturn} from "./history-splits.ts";
+import {unsettledCashPeriods} from "./dated-book";
 import {currentFundHistory} from "./current-fund-history";
 import {currentBookPoint} from "./book-valuation";
 import {fundUnitsAt} from "./fund-units";
@@ -116,7 +117,8 @@ export function estimatedFundHistory(snapshot:Snapshot,quotes:DailyQuotes|null,f
  if(from<="2026-09-16"&&end>="2026-09-16")allDates.add("2026-09-16");
  const calendarFrom=[from,FUND_RETURN_BASELINE].sort().at(-1)!;
  for(let d=Date.parse(calendarFrom);d<=Date.parse(end);d+=DAY)allDates.add(new Date(d).toISOString().slice(0,10));
- const sessions=new Set([...(quotes.benchmark?.points??[]).map(p=>p.date),...Object.values(quotes.history??{}).flatMap(rows=>rows.map(p=>p.date)),...(snapshot.transactions??[]).filter(e=>e.fund===fund).map(e=>e.date),...(snapshot.cash??[]).filter(c=>c.fund===fund).flatMap(c=>[c.ingAsOf,c.brokerAsOf,c.otherAsOf,c.payablesAsOf]).filter((d):d is string=>!!d)]);
+ const weekdays=(d:string)=>![0,6].includes(new Date(d).getUTCDay());
+ const sessions=new Set([...(quotes.benchmark?.points??[]).map(p=>p.date),...Object.values(quotes.history??{}).flatMap(rows=>rows.map(p=>p.date).filter(weekdays)),...(snapshot.transactions??[]).filter(e=>e.fund===fund).map(e=>e.date),...(snapshot.cash??[]).filter(c=>c.fund===fund).flatMap(c=>[c.ingAsOf,c.brokerAsOf,c.otherAsOf,c.payablesAsOf]).filter((d):d is string=>!!d)]);
  const dates=[...allDates].sort();
  const output=new Map<string,EstimatedFundPoint>(reported.map(p=>[p.date,p]));
  for(let i=0;i<anchors.length-1;i++){
@@ -214,7 +216,8 @@ export function estimatedFundHistory(snapshot:Snapshot,quotes:DailyQuotes|null,f
    output.set(p.date,{date:p.date,nav,lowNav:isAnchor?nav:Math.min(a,b),highNav:isAnchor?nav:Math.max(a,b),flatNav:isAnchor?nav:a,marketNav:isAnchor?nav:b,estimated:!isAnchor||modelDates.has(p.date),priceCoverage:Math.max(0,Math.min(1,p.coverage))});
   }
  }
- return [...output.values()].sort((a,b)=>a.date.localeCompare(b.date)).map(p=>{
+ const gaps=unsettledCashPeriods(snapshot,fund);
+ return [...output.values()].filter(p=>!gaps.some(g=>p.date>=g.from&&p.date<g.until)||references.some(r=>r.date===p.date)).sort((a,b)=>a.date.localeCompare(b.date)).map(p=>{
   const units=cutoff&&p.date<cutoff?anchors.filter(a=>a.date<=p.date).at(-1)?.totalUnits:fundUnitsAt(snapshot,fund,p.date);
   const legacyNav=p.date===archiveStart&&archive!==original?original.find(a=>a.date===archiveStart)?.nav:undefined;
   return {...p,...(legacyNav?{legacyNav}:{}),...(units?{totalUnits:units,fundValue:units*p.nav}:{})};

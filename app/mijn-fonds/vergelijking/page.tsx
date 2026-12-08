@@ -15,7 +15,7 @@ export default async function FundComparisonPage(){
  if(!session)redirect('/inloggen');
  // Authorize before loading or calculating any cross-fund data.
  if(!canCompareFunds(session.member))redirect('/mijn-fonds');
- const [quotes,daily]=await Promise.all([getDailyQuotes(),getFundDailyValues()]);
+ const [quotes,daily]=await Promise.all([getDailyQuotes(),getFundDailyValues(session.snapshot)]);
  const asOf=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Amsterdam'}).format(new Date());
  const histories={} as Record<1|2|3,ComparisonNav[]>;
  for(const fund of COMPARISON_FUNDS){

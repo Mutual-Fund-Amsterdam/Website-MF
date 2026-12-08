@@ -69,7 +69,9 @@ function parseLedger(sheets: Sheet[]): ReconstructionLedger | undefined {
   });
   read(brokerSheet,(row,h)=>{
     const fund=fundNumber(value(row,h,"Fonds")),date=cellDate(value(row,h,"Datum"));if(!fund||!date)throw new Error("Ongeldige brokerregel: fonds en datum zijn verplicht.");
-    broker.push({id:cellText(value(row,h,"Bron-ID")),fund,date,broker:cellText(value(row,h,"Broker")),kind:cellText(value(row,h,"Type")),symbol:cellText(value(row,h,"Ticker")),description:cellText(value(row,h,"Omschrijving")),quantity:cellNumber(value(row,h,"Aantal")),price:cellNumber(value(row,h,"Prijs")),currency:cellText(value(row,h,"Valuta")),grossEur:cellNumber(value(row,h,"Bruto EUR")),commissionEur:cellNumber(value(row,h,"Kosten EUR")),netEur:cellNumber(value(row,h,"Netto EUR")),nativeCash:cellNumber(value(row,h,"Cash native")),assetClass:cellText(value(row,h,"Instrument")),exchange:cellText(value(row,h,"Beurs")),status:cellText(value(row,h,"Beoordeling")),source:cellText(value(row,h,"Bronbestand")),sourceHash:cellText(value(row,h,"Bronhash")),sourceRow:cellNumber(value(row,h,"Bronregel"))??-1,processing:cellText(value(row,h,"Verwerking")),newSymbol:cellText(value(row,h,"Nieuwe ticker")),factor:cellNumber(value(row,h,"Factor")),cashCurrency:cellText(value(row,h,"Cashvaluta")),cashDelta:cellNumber(value(row,h,"Cashmutatie")),settlementDate:cellDate(value(row,h,"Afwikkeldatum"))??undefined});
+    const basis=cellNumber(value(row,h,"Kostbasis in noteringsvaluta"));
+    if(basis!==null && (basis<0 || cellText(value(row,h,"Type"))!=="Ankerpositie" || !cellText(value(row,h,"Kostprijsbron"))))throw Error("Ongeldige kostprijs of ontbrekende brokerbron.");
+    broker.push({...(basis===null?{}:{basisNative:basis}),id:cellText(value(row,h,"Bron-ID")),fund,date,broker:cellText(value(row,h,"Broker")),kind:cellText(value(row,h,"Type")),symbol:cellText(value(row,h,"Ticker")),description:cellText(value(row,h,"Omschrijving")),quantity:cellNumber(value(row,h,"Aantal")),price:cellNumber(value(row,h,"Prijs")),currency:cellText(value(row,h,"Valuta")),grossEur:cellNumber(value(row,h,"Bruto EUR")),commissionEur:cellNumber(value(row,h,"Kosten EUR")),netEur:cellNumber(value(row,h,"Netto EUR")),nativeCash:cellNumber(value(row,h,"Cash native")),assetClass:cellText(value(row,h,"Instrument")),exchange:cellText(value(row,h,"Beurs")),status:cellText(value(row,h,"Beoordeling")),source:cellText(value(row,h,"Bronbestand")),sourceHash:cellText(value(row,h,"Bronhash")),sourceRow:cellNumber(value(row,h,"Bronregel"))??-1,processing:cellText(value(row,h,"Verwerking")),newSymbol:cellText(value(row,h,"Nieuwe ticker")),factor:cellNumber(value(row,h,"Factor")),cashCurrency:cellText(value(row,h,"Cashvaluta")),cashDelta:cellNumber(value(row,h,"Cashmutatie")),settlementDate:cellDate(value(row,h,"Afwikkeldatum"))??undefined});
   });
   const overview=sheets.find(s=>s.sheet==="Overzicht");
   const headerRow=overview?.data.findIndex(r=>r.some(c=>cellText(c)==="Bronwaarde EUR"))??-1;
@@ -271,6 +273,17 @@ export async function parseWorkbook(bytes: Buffer, pepper: string, previous?:Sna
   snapshot.ledger=parseLedger(sheets);
   applyInputWorkbook(snapshot,sheets,(id,code)=>codeDigest(id,code,pepper),previous);
   applyUnitLedger(snapshot,sheets);
+  if(snapshot.cashObservations){
+    const stand=get("Stand");if(!stand)throw Error("Tabblad Stand ontbreekt.");
+    const expected=new Map(snapshot.positions.map(p=>[p.fund+"|"+p.ticker,p.quantity]));
+    for(const row of stand.data.slice(5)){
+      const fund=fundNumber(row[1]),ticker=cellText(row[2]);if(!fund&&!ticker)continue;
+      const k=fund+"|"+ticker,q=cellNumber(row[4]);
+      if(q===null||!expected.has(k)||Math.abs(expected.get(k)!-q)>1e-8)throw Error("Stand wijkt af van de boekingen voor "+k+". Bereken de Excel opnieuw.");
+      expected.delete(k);
+    }
+    if(expected.size)throw Error("In Stand ontbreken posities: "+[...expected.keys()].join(", ")+". Bereken de Excel opnieuw.");
+  }
   const ledgerAudit=auditLedger(snapshot);
   if(ledgerAudit){
     if(ledgerAudit.bank.some(c=>c.differenceCents!==0))throw new Error("ING-beginsaldo en mutaties sluiten niet aan op het eindsaldo.");

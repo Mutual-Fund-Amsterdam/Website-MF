@@ -12,9 +12,9 @@ export function currentBookPoint(snapshot:Snapshot,quotes:DailyQuotes|null,fund:
  if(view.fundValue===null||view.fundValue<=0||!totalUnits||totalUnits<=0||!positions.length)return null;
  const quoteDates=view.valued.map(p=>p.quote?.date);
  if(quoteDates.some(d=>!d))return null;
- const quoteDate=(quoteDates as string[]).sort()[0];
+ const quoteDate=(quoteDates as string[]).sort().at(-1)!;
  const basis=[quoteDate,snapshot.unitLedger.asOf[fund],cash?.ingAsOf,cash?.brokerAsOf,cash?.otherAsOf,cash?.payablesAsOf].filter((d):d is string=>!!d).sort().at(-1)!;
  if(basis>asOf)return null;
- const date=asOf;
+ const date=basis;
  return {fund,date,quoteDate,totalUnits,fundValue:view.fundValue,nav:view.fundValue/totalUnits};
 }

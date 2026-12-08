@@ -33,6 +33,29 @@ export function applyUnitLedger(snapshot:Snapshot,sheets:InputSheet[]){
    if(check){check.sourceUnits=Number(row[col('Brondeelbewijzen')]);check.sourceUnitTolerance=Number(row[col('Tolerantie deelbewijzen')]);}
   }
  }
+ if(ix!.data[3]?.[26]==="Cashfonds"){
+  const balances=new Map<string,NonNullable<Snapshot["cashObservations"]>[number]>();
+  const rates:Record<string,{date:string;close:number}[]>={};
+  for(const row of ix!.data.slice(4)){
+   if(row[26]!=null){const fund=Number(row[26]) as FundNumber,account=txt(row[27]),currency=txt(row[28]),date=day(row[29]),amount=Number(row[30]);
+    if(![1,2,3].includes(fund)||!["Broker","ING","Overig","Verplichtingen"].includes(account)||!/^[A-Z]{3}$/.test(currency)||!validDay(date)||row[30]==null||!Number.isFinite(amount))throw Error("Ongeldige gedateerde kasstand.");
+    const key=[fund,account,currency,date].join("|");if(balances.has(key))throw Error("Dubbele gedateerde kasstand.");balances.set(key,{fund,account,currency,date,amount});
+   }
+   if(row[31]!=null){const c=txt(row[31]),date=day(row[32]),close=Number(row[33]);
+    if(!/^[A-Z]{3}$/.test(c)||!validDay(date)||!(close>0&&Number.isFinite(close)))throw Error("Ongeldige ECB-observatie.");
+    (rates[c]??=[]).push({date,close});
+   }
+  }
+  // The editable Cash rows are the current account statements. A correction
+  // on the same date replaces the export's historical copy of that observation.
+  for(const row of sheets.find(sheet=>sheet.sheet==='Cash')?.data.slice(5)??[]){
+   if(![1,2,3].includes(Number(row[1]))||!row[2])continue;
+   const fund=Number(row[1]) as FundNumber,account=txt(row[2]),currency=txt(row[3]),date=day(row[4]),amount=Number(row[5]);
+   if(!validDay(date)||row[5]==null||!Number.isFinite(amount))throw Error('Ongeldige absolute kasstand op Cash.');
+   balances.set([fund,account,currency,date].join('|'),{fund,account,currency,date,amount});
+  }
+  snapshot.cashObservations=[...balances.values()];snapshot.referenceFx=rates;
+ }
  const sheet=sheets.find(s=>s.sheet==='Koersen');
  snapshot.manualPrices=[];
  type ImportedPrice = {ticker:string;exchange:string;date:string;close:number;currency:string;source:string;adjustedClose?:number;brokerName?:string};
@@ -64,20 +87,34 @@ export function applyUnitLedger(snapshot:Snapshot,sheets:InputSheet[]){
 }
 
 /** Import only verified user-supplied observations; never calls a price API. */
-export function mergeManualPrices(snapshot:Snapshot,previous:DailyQuotes|null):DailyQuotes|null{
- if(!snapshot.manualPrices?.length)return previous;
+export function mergeManualPrices(snapshot:Snapshot,previous:DailyQuotes|null,priorSnapshot?:Snapshot|null):DailyQuotes|null{
+ if(!snapshot.manualPrices?.length&&!snapshot.referenceFx)return previous;
  const result:DailyQuotes={...(previous??{fetchedAt:new Date().toISOString()}),prices:{...previous?.prices},history:{...previous?.history}};
  let changed=false;
- for(const p of snapshot.manualPrices){
+ for(const [currency,points] of Object.entries(snapshot.referenceFx??{})){
+  const current=result.fxHistory?.[currency]??[],rows=new Map(current.map(p=>[p.date,p]));
+  for(const point of points)if(rows.get(point.date)?.close!==point.close){changed=true;rows.set(point.date,point);}
+  const history=[...rows.values()].sort((a,b)=>a.date.localeCompare(b.date));
+  result.fxHistory={...result.fxHistory,[currency]:history};
+  if(currency==="USD")result.eurUsdHistory=[...new Map([...(result.eurUsdHistory??[]),...history].map(p=>[p.date,p])).values()].sort((a,b)=>a.date.localeCompare(b.date));
+  const last=history.at(-1),spot=result.fx?.[currency];
+  if(last&&(!spot||last.date>=spot.date&&last.close!==spot.perEuro||last.date>spot.date)){result.fx={...result.fx,[currency]:{currency,date:last.date,perEuro:last.close}};changed=true;}
+ }
+ const owned=new Map((priorSnapshot?.manualPrices??[]).map(p=>[[p.exchange,p.symbol,p.date].join("|"),p.close]));
+ for(const p of snapshot.manualPrices??[]){
   const id=quoteKey({ticker:p.symbol,exchange:p.exchange}),old=result.prices[id],rows=result.history![id]??[];
   const existing=rows.find(r=>r.date===p.date);
-  if(existing&&Math.abs(existing.close-p.close)>.005)throw Error(`Tegenstrijdige historische koers voor ${p.symbol} op ${p.date}.`);
+  if(existing&&Math.abs(existing.close-p.close)>.005){
+   const prior=owned.get([p.exchange,p.symbol,p.date].join("|"));
+   if(prior===undefined||Math.abs(prior-existing.close)>.005)throw Error(`Tegenstrijdige historische koers voor ${p.symbol} op ${p.date}.`);
+   result.history![id]=rows.map(r=>r.date===p.date?{date:p.date,close:p.close,adjustedClose:p.adjustedClose}:r);changed=true;
+  }
   if(!existing){result.history![id]=[...rows,{date:p.date,close:p.close,...(p.adjustedClose!==undefined?{adjustedClose:p.adjustedClose}:{})}].sort((a,b)=>a.date.localeCompare(b.date));changed=true;}
   if(existing && p.adjustedClose!==undefined && existing.adjustedClose!==p.adjustedClose){
-   result.history![id]=rows.map(row=>row.date===p.date?{...row,adjustedClose:p.adjustedClose}:row);
+   result.history![id]=result.history![id].map(row=>row.date===p.date?{...row,adjustedClose:p.adjustedClose}:row);
    changed=true;
   }
-  if(!old||old.date<p.date){result.prices[id]=p;changed=true;}
+  if(!old||old.date<p.date||old.date===p.date&&Math.abs(old.close-p.close)>.005){result.prices[id]=p;changed=true;}
  }
  if(changed)result.manualUpdatedAt=new Date().toISOString();
  return changed?result:previous;

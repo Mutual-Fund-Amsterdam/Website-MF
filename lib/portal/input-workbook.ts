@@ -72,8 +72,16 @@ export function applyInputWorkbook(snapshot:Snapshot,sheets:InputSheet[],digestC
   const delta=(buy?-1:1)*q*price-cost;if(!Number.isFinite(delta))throw Error("Transactiebedrag is te groot of ongeldig.");
   const cashCurrency=text(r.Cashvaluta)||currency,cashDelta=text(r.Cashbedrag)?num(r.Cashbedrag):delta;
   if(!INPUT_CURRENCIES.includes(cashCurrency)||!Number.isFinite(cashDelta)||Math.sign(cashDelta)!==Math.sign(delta))throw Error("Ongeldige cashomrekening bij transactie.");
+  const hasNet=text(r["Netto EUR volgens afschrift"])!=="";
+  const statementNet=hasNet?num(r["Netto EUR volgens afschrift"]):null;
+  if(statementNet!==null&&(!Number.isFinite(statementNet)||Math.sign(statementNet)!==Math.sign(delta)))throw Error("Ongeldig netto-eurobedrag op brokerafschrift.");
+  const grossField=r["Bruto EUR volgens afschrift"],feeField=r["Kosten EUR volgens afschrift"];
+  const gross=text(grossField)?num(grossField):currency==="EUR"?(buy?-1:1)*q*price:null;
+  const fee=text(feeField)?num(feeField):currency==="EUR"?-cost:null;
+  if(gross!==null&&!Number.isFinite(gross)||fee!==null&&!Number.isFinite(fee))throw Error("Ongeldige eurobedragen volgens brokerafschrift.");
+  if(statementNet!==null&&gross!==null&&fee!==null&&Math.abs(gross+fee-statementNet)>.011)throw Error("Netto EUR sluit niet aan op bruto en kosten volgens brokerafschrift.");
   movements.push({fund:f,date:d,account:"Broker",currency:cashCurrency,amount:cashDelta});
-  if(snapshot.ledger)snapshot.ledger.broker.push({id:`invoer:${text(r["Invoer-ID"])}`,fund:f,date:d,broker,kind:buy?"Buy":"Sell",symbol:ticker,description:`${kind} ${ticker}`,quantity:buy?q:-q,price,currency,grossEur:currency==="EUR"?(buy?-1:1)*q*price:null,commissionEur:currency==="EUR"?-cost:null,netEur:currency==="EUR"?delta:null,nativeCash:delta,assetClass:"STK",exchange,status:"Goedgekeurd",source:"Invoer",sourceHash:fingerprints[text(r["Invoer-ID"])],sourceRow:Number(r.__row),cashCurrency,cashDelta,settlementDate:settlement});
+  if(snapshot.ledger)snapshot.ledger.broker.push({id:`invoer:${text(r["Invoer-ID"])}`,fund:f,date:d,broker,kind:buy?"Buy":"Sell",symbol:ticker,description:`${kind} ${ticker}`,quantity:buy?q:-q,price,currency,grossEur:gross,commissionEur:fee,netEur:statementNet??(cashCurrency==="EUR"?cashDelta:currency==="EUR"?delta:null),nativeCash:delta,assetClass:"STK",exchange,status:"Goedgekeurd",source:"Invoer",sourceHash:fingerprints[text(r["Invoer-ID"])],sourceRow:Number(r.__row),cashCurrency,cashDelta,settlementDate:settlement});
  }
  snapshot.positions=[...positions.values()].filter(p=>p.quantity>1e-8);
  if(split){const catalog=new Map(splitCatalog(sheets).map(r=>[text(r.Ticker).toUpperCase(),r]));for(const p of snapshot.positions){const a=catalog.get(p.ticker);if(!a)throw Error(`Aandeel ${p.ticker} ontbreekt op Aandelen.`);if(text(a.Valuta)!==p.currency||text(a.Beurs)!==p.exchange)throw Error(`Beurs of valuta van bestaande positie ${p.ticker} is gewijzigd. Gebruik een aparte ticker voor een andere notering.`);p.name=required(a.Aandeel,"Aandeel");p.isin=text(a.ISIN);p.marketSymbol=required(a.Koerscode,"Koerscode");p.tradingViewSymbol=required(a["TradingView-code"],"TradingView-code");p.sector=required(a.Sector,"Sector");}}

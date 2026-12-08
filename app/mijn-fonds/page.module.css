@@ -28,8 +28,8 @@
 .sectionHeader { display: flex; justify-content: space-between; gap: 20px; align-items: center; }
 .dataTag { border: 1px solid var(--line); padding: 7px 11px; color: var(--ink-muted); font-size: .74rem; white-space: nowrap; }
 .tableScroll { overflow-x: auto; }
-.table { margin-top: 26px; min-width: 690px; }
-.row { display: grid; grid-template-columns:minmax(144px,2fr) minmax(52px,.55fr) minmax(100px,1fr) minmax(80px,.8fr) minmax(100px,1fr) minmax(85px,.8fr); align-items: center; gap: 14px; padding: 15px 0; border-bottom: 1px solid var(--line); font-size: .88rem; }
+.table { margin-top: 26px; min-width: 905px; }
+.row { display: grid; grid-template-columns:minmax(144px,2fr) minmax(52px,.55fr) minmax(100px,1fr) minmax(100px,1fr) minmax(80px,.8fr) minmax(85px,.8fr) minmax(100px,1fr) minmax(85px,.8fr); align-items: center; gap: 14px; padding: 15px 0; border-bottom: 1px solid var(--line); font-size: .88rem; }
 .row span:not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
 .row small { display: block; margin-top: 3px; color: var(--ink-muted); font-size: .7rem; line-height: 1.4; }
 .stockName { color: var(--accent); font-weight: 600; }
@@ -146,7 +146,7 @@
  .cards article:first-child {grid-column:1/-1;}
  .cards strong {font-size:1.6rem;}
  .cards article:first-child strong {font-size:2.12rem;}
- .table {min-width:630px;} .row {grid-template-columns:108px 65px 82px 52px 105px 82px;gap:9px;}
+ .table {min-width:810px;} .row {grid-template-columns:108px 52px 94px 82px 58px 78px 105px 82px;gap:9px;}
  .row span:nth-child(1){order:0;} .row span:nth-child(4){order:1;} .row span:nth-child(5){order:2;}
  .row span:nth-child(2){order:3;} .row span:nth-child(3){order:4;} .row span:nth-child(6){order:5;}
  .memberChart,.fundChart,.chartArea {height:290px;}

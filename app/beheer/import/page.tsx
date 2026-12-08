@@ -13,6 +13,6 @@ export default async function ImportPage() {
   if (!session) redirect("/inloggen");
   if (session.member.role.toLowerCase() !== "hoofdbestuurder") redirect("/mijn-fonds");
   return <main id="main-content" className={`page-shell ${styles.main}`}><div className="container"><p className="eyebrow">Bestuur / ledenomgeving</p><h1>Excel importeren.</h1>
-    <BoardNav active="import"/><ImportForm />
+    <BoardNav active="import"/><ImportForm /><p><a href="/api/portal/market-export" download>Slotkoersen en ECB-koersen downloaden voor de bestuursadministratie</a></p>
   </div></main>;
 }

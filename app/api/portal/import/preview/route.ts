@@ -22,7 +22,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Kies een .xlsx-bestand van maximaal 2 MB." }, { status: 400, headers });
     }
     const snapshot = await parseWorkbook(Buffer.from(await file.arrayBuffer()), pepper(),session.snapshot);
-    if (snapshot.manualPrices?.length) mergeManualPrices(snapshot, await getDailyQuotes());
+    if (snapshot.manualPrices?.length) mergeManualPrices(snapshot, await getDailyQuotes(),session.snapshot);
     const id = await savePending(snapshot,session.snapshot);
     return NextResponse.json({ id, digest: snapshot.digest, summary: summarize(snapshot), differences: compareImports(session.snapshot,snapshot) }, { headers });
   } catch (error) {

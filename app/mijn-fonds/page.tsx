@@ -3,6 +3,8 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getDailyQuotes, getFundDailyValues, getMemberSession, integrationGet } from "@/lib/portal/store";
 import { quoteKey } from "@/lib/portal/marketstack";
+import { unsettledCashPeriods } from "@/lib/portal/dated-book";
+import { averageCost } from "@/lib/portal/position-cost";
 import { portfolioView } from "@/lib/portal/portfolio";
 import { memberValuesAtNav } from "@/lib/portal/member-history";
 import {cashReviewIssues} from '@/lib/portal/cash-review';
@@ -18,7 +20,7 @@ import {chartNav} from "@/lib/portal/chart-nav";
 import {currentBookIssues} from "@/lib/portal/current-fund-history";
 import MemberChart from "./member-chart";
 import Composition from "./composition";
-import {calculateRiskReport,type RiskReport} from "@/lib/portal/risk-report";
+import {calculateRiskReport,riskCacheKey,type RiskReport} from "@/lib/portal/risk-report";
 import RiskIndicators from "./risk-indicators";
 import LogoutButton from "./logout-button";
 import FundTabs from './fund-tabs';
@@ -39,7 +41,7 @@ export default async function FundPage({ searchParams }: { searchParams: Promise
   const selected = Number(query.fonds) as FundNumber;
   const fund = member.allowedFunds.includes(selected) ? selected : member.fund;
   const positions = snapshot.positions.filter((position) => position.fund === fund);
-  const [quotes, dailyFundValues] = await Promise.all([getDailyQuotes(), getFundDailyValues()]);
+  const [quotes, dailyFundValues] = await Promise.all([getDailyQuotes(), getFundDailyValues(snapshot)]);
   const cash = snapshot.cash.find((item) => item.fund === fund);
   const view = portfolioView(positions, cash, quotes);
   const cashIssues=cashReviewIssues(snapshot,fund);
@@ -69,7 +71,7 @@ export default async function FundPage({ searchParams }: { searchParams: Promise
     ? memberValuesAtNav(member, snapshot, [subtotal])[0]?.value ?? null
     : snapshot.unitLedger && !bookPoint ? null : personalPoint?.value ?? member.sourceValue;
   const savedRisk=await integrationGet<RiskReport>(`risk:${snapshot.digest}`);
-  const riskReport=savedRisk?.method==="risk-4"&&savedRisk.quotesAt===quotes?.fetchedAt?savedRisk:calculateRiskReport(snapshot,quotes,dailyFundValues);
+  const riskReport=savedRisk?.method==="risk-5"&&savedRisk.cacheKey===riskCacheKey(snapshot,quotes,dailyFundValues)?savedRisk:calculateRiskReport(snapshot,quotes,dailyFundValues);
   const risk=riskReport.funds[fund];
   const stockShare = allocation.fundValue && allocation.stockValue !== null ? allocation.stockValue / allocation.fundValue : null;
   const cashShare = allocation.fundValue && allocation.cashValue !== null ? allocation.cashValue / allocation.fundValue : null;
@@ -90,11 +92,14 @@ export default async function FundPage({ searchParams }: { searchParams: Promise
 
     {!snapshot.unitLedger&&bookIssues.length>0&&<p className={styles.notice}>Een deel van de historische cijfers is nog niet beschikbaar.</p>}
 
+    {unsettledCashPeriods(snapshot,fund).map(g=><p className={styles.notice} key={g.account+g.currency+g.from}>De historische fonds- en ledenwaarden vanaf {date(g.from)} tot de bevestigde stand van {date(g.until)} ontbreken. De boekingen op {g.account} in {g.currency} verklaren het verschil tussen de twee saldi nog niet volledig.</p>)}
     {ownFund && <MemberChart points={history} unavailableReason={cashIssues.length ? "De actuele waarde is nog niet beschikbaar." : undefined}/>}
 
     <section className={styles.panel}><div className={styles.sectionHeader}><div><p className="eyebrow">Fonds {fund}</p><h2>Actuele portefeuille.</h2></div><span className={styles.dataTag}>{positions.length} posities</span></div>
-      <div className={styles.tableScroll}><div className={styles.table}><div className={`${styles.row} ${styles.head}`}><span>Aandeel</span><span>Aantal</span><span>Slotkoers</span><span title="Verandering ten opzichte van de vorige handelsdag">Dag</span><span>Waarde</span><span>{subtotal ? "Gewicht excl. OCI" : "Fondsgewicht"}</span></div>
+      <div className={styles.tableScroll}><div className={styles.table}><div className={`${styles.row} ${styles.head}`}><span>Aandeel</span><span>Aantal</span><span>Gem. aankoopprijs</span><span>Slotkoers</span><span title="Verandering ten opzichte van de vorige handelsdag">Dag</span><span>Rendement</span><span>Waarde</span><span>{subtotal ? "Gewicht excl. OCI" : "Fondsgewicht"}</span></div>
         {view.valued.map(({ position, quote, valueEur, usesClosingQuote }, index) => {
+          const cost = averageCost(position,snapshot.ledger?.broker ?? []);
+          const gain = cost !== null && quote?.currency === position.currency ? quote.close / cost - 1 : null;
           const key = quoteKey(position);
           const prices = quotes?.history?.[key] ?? [];
           // A calendar series can include weekend rows. Compare exchange closes on weekdays.
@@ -111,17 +116,20 @@ export default async function FundPage({ searchParams }: { searchParams: Promise
           return <div className={styles.row} key={`${quoteKey(position)}-${index}`}>
             <span className={styles.stockName}><Link href={`/mijn-fonds?fonds=${fund}&aandeel=${encodeURIComponent(quoteKey(position))}#koersverloop`}>{position.name}</Link><small>{position.ticker} · {position.exchange}</small></span>
             <span>{position.quantity.toLocaleString("nl-NL")}</span>
+            <span title={cost === null ? "Kostprijs niet aantoonbaar uit de aankoopgeschiedenis" : undefined}>{cost === null ? "—" : position.currency+" "+cost.toLocaleString("nl-NL",{minimumFractionDigits:2,maximumFractionDigits:3})}</span>
             <span>{quote ? `${quote.currency} ${quote.close.toLocaleString("nl-NL", { minimumFractionDigits: 2, maximumFractionDigits: usesClosingQuote ? 4 : 2 })}` : "—"}<small>{quote ? `${usesClosingQuote ? "Laatst bekende koers · " : ""}${date(quote.date)}` : "Koers ontbreekt"}</small></span>
             <span className={styles.dayChange} data-direction={direction} title={dayLabel}>
               {direction === "up" && <ArrowUpRight size={13} aria-hidden="true"/>}
               {direction === "down" && <ArrowDownRight size={13} aria-hidden="true"/>}
               {change === null ? "—" : dayLabel}
             </span>
+            <span className={styles.dayChange} data-direction={gain === null || Math.round(gain*10000) === 0 ? "neutral" : gain>0 ? "up" : "down"}>{gain === null ? "—" : gain.toLocaleString("nl-NL",{style:"percent",signDisplay:"exceptZero",minimumFractionDigits:2,maximumFractionDigits:2})}</span>
             <span>{valueEur !== null ? eur(valueEur) : "—"}</span>
             <span>{!cashIssues.length&&valueEur !== null && allocation.fundValue ? pct(valueEur / allocation.fundValue) : "—"}</span>
           </div>;
         })}
       </div></div>
+      <p className={styles.muted}>Het getoonde rendement vergelijkt de slotkoers met de gewogen aankoopprijs inclusief aankoopkosten, beide in de valuta van het aandeel. Wisselkoersresultaat tegenover de euro telt hierin niet mee. Deelverkopen behouden de gemiddelde kostprijs, splits verdelen die over het nieuwe aantal en na volledige verkoop begint een nieuwe positie. Dividend en gerealiseerde resultaten vallen erbuiten. Een streepje bij de aankoopprijs betekent dat de kostprijs ontbreekt.</p>
       {!subtotal && view.missing.length > 0 && <p className={styles.notice}>Voor {view.missing.length} {view.missing.length === 1 ? "positie" : "posities"} ontbreekt een passende koers of wisselkoers. Daarom zijn fondswegingen en de actuele fondswaarde nog niet volledig berekend.</p>}
     </section>
 
@@ -131,11 +139,11 @@ export default async function FundPage({ searchParams }: { searchParams: Promise
     </div>
 
     <div className={styles.grid}>
-      <section className={styles.panel}><p className="eyebrow">Spreiding</p><h2>{subtotal ? "Sectoren excl. OCI." : "Sectoren."}</h2>{view.sectors.length ? <><div className={styles.sectorList}>{view.sectors.map((sector) => <div key={sector.name}><div><span>{sector.name}</span><b>{allocation.stockValue ? pct(sector.value / allocation.stockValue) : "—"}</b></div><progress max={allocation.stockValue ?? 1} value={sector.value}/></div>)}</div></> : <div className={styles.compEmpty}>Sectorverdeling verschijnt zodra koersen beschikbaar zijn.</div>}</section>
+      <section className={styles.panel}><p className="eyebrow" title="Sectorindeling uit de gezamenlijke aandelencatalogus van de fondsadministratie">Spreiding</p><h2>{subtotal ? "Sectoren excl. OCI." : "Sectoren."}</h2>{view.sectors.length ? <><div className={styles.sectorList}>{view.sectors.map((sector) => <div key={sector.name}><div><span>{sector.name}</span><b>{allocation.stockValue ? pct(sector.value / allocation.stockValue) : "—"}</b></div><progress max={allocation.stockValue ?? 1} value={sector.value}/></div>)}</div></> : <div className={styles.compEmpty}>Sectorverdeling verschijnt zodra koersen beschikbaar zijn.</div>}</section>
       <section className={styles.panel}><p className="eyebrow">Risico</p><h2>Indicatoren.</h2>{cashIssues.length?<p className={styles.muted}>Risicocijfers zijn nog niet beschikbaar.</p>:<RiskIndicators risk={risk}/>}<div className={styles.riskSignals}>{!subtotal&&!cashIssues.length&&cashShare !== null && <p>Cashgewicht: <b>{pct(cashShare)}</b>{cashShare > 0.2 ? " · boven signaleringsgrens 20%" : ""}</p>}{largestSector && view.stockValue !== null && <p>Grootste sector: <b>{largestSector.name} ({pct(largestSector.value / view.stockValue)})</b>{largestSector.value / view.stockValue > 0.35 ? " · boven signaleringsgrens 35%" : ""}</p>}{!cashIssues.length&&largestPosition && view.fundValue !== null && <p>Grootste positie: <b>{largestPosition.position.name} ({pct(largestPosition.valueEur! / view.fundValue)})</b></p>}</div></section>
     </div>
 
-    {cashIssues.length===0&&<FundChart comparisons={comparisonModes(reconstructed,quotes,fund===2?"2022-09-21":"2022-10-21")} fund={fund}/>}
+    {cashIssues.length===0&&<FundChart cashGaps={unsettledCashPeriods(snapshot,fund)} comparisons={comparisonModes(reconstructed,quotes,fund===2?"2022-09-21":"2022-10-21")} fund={fund}/>}
     <StockCharts key={query.aandeel ?? "eerste"} stocks={stockSeries} initialSelected={query.aandeel}/>
     <FeedbackForm fund={fund}/>
   </div></main>;

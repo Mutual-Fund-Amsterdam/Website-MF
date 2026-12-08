@@ -10,6 +10,7 @@ import { createLocalStore } from "./local-store";
 import { auditLedger, reconstructDays, verifiedValues } from "./ledger";
 import {fetchEurUsdHistory,fetchEstrHistory} from "./ecb";
 import {currentBookPoint} from './book-valuation';
+import {unsettledCashPeriods} from './dated-book';
 import {currentFundHistory} from './current-fund-history';
 import {mergeManualPrices} from './unit-ledger';
 import {withCurrentFx} from './quote-fx';
@@ -133,12 +134,12 @@ export async function setHistoryUsageBaseline(value:number):Promise<void>{
  await redis().set(`${PREFIX}marketstack-baseline:${month}`,value,{nx:true});
 }
 
-export async function getFundDailyValues(): Promise<FundValuePoint[]> {
+export async function getFundDailyValues(selected?:Snapshot): Promise<FundValuePoint[]> {
   const legacy=await redis().get<FundValuePoint[]>(FUND_DAILY_KEY)??[];
-  const snapshot=await redis().get<Snapshot>(CURRENT_KEY);
+  const snapshot=selected??await redis().get<Snapshot>(CURRENT_KEY);
   if(!snapshot?.ledgerStorage&&!snapshot?.ledger)return legacy;
   const reconstructed=await redis().get<FundValuePoint[]>(`${PREFIX}reconstruction:${snapshot.digest}:verified`)??[];
-  return [...legacy.filter(p=>p.coverage==="verified"||snapshot.unitLedger&&p.coverage==='book'&&p.cashConfirmed===true),...reconstructed];
+  return [...legacy.filter(p=>p.coverage==="verified"),...reconstructed,...(snapshot.unitLedger?await redis().get<FundValuePoint[]>(FUND_DAILY_KEY+':'+snapshot.digest)??[]:[])];
 }
 
 export async function getReconstructionDays(snapshot:Snapshot,fund:FundNumber):Promise<ReconstructionDay[]>{
@@ -160,13 +161,17 @@ export async function recordReconstruction(snapshot:Snapshot,quotes:DailyQuotes|
 
 export async function recordFundDailyValues(snapshot: Snapshot, quotes: DailyQuotes): Promise<void> {
   if(snapshot.unitLedger){
-    const values=await redis().get<FundValuePoint[]>(FUND_DAILY_KEY)??[];
-    const points=new Map(values.map(p=>[`${p.fund}:${p.date}`,p]));
+    const points=new Map<string,FundValuePoint>();
     for(const fund of [1,2,3] as const){
       const latest=currentBookPoint(snapshot,quotes,fund);
-      for(const p of [...currentFundHistory(snapshot,quotes,fund),...(latest?[latest]:[])])points.set(`${fund}:${p.date}`,{fund,date:p.date,nav:p.nav,fundValue:p.nav*p.totalUnits,coverage:'book',cashConfirmed:true});
+      const gaps=unsettledCashPeriods(snapshot,fund);
+      for(const p of currentFundHistory(snapshot,quotes,fund)){
+        if(gaps.some(g=>p.date>=g.from&&p.date<g.until))continue;
+        points.set(fund+":"+p.date,{fund,date:p.date,nav:p.nav,fundValue:p.nav*p.totalUnits,coverage:"indicative"});
+      }
+      for(const p of (latest?[latest]:[]))points.set(`${fund}:${p.date}`,{fund,date:p.date,nav:p.nav,fundValue:p.nav*p.totalUnits,coverage:'book',cashConfirmed:true});
     }
-    await redis().set(FUND_DAILY_KEY,[...points.values()].sort((a,b)=>a.date.localeCompare(b.date)||a.fund-b.fund).slice(-3*3653));return;
+    await redis().set(FUND_DAILY_KEY+':'+snapshot.digest,[...points.values()].sort((a,b)=>a.date.localeCompare(b.date)||a.fund-b.fund).slice(-3*3653));return;
   }
   if(snapshot.ledger){await recordReconstruction(snapshot,quotes);return;}
   const dates=snapshot.positions.map(p=>quotes.prices[`${p.exchange}:${p.ticker.toUpperCase()}`]?.date).filter((d):d is string=>Boolean(d));
@@ -227,7 +232,7 @@ async function publishPendingLocked(id: string): Promise<Snapshot | null> {
   }
   const header=await storeLedger(snapshot,snapshot.digest);
   const oldQuotes=await getDailyQuotes();
-  const quotes=mergeManualPrices(snapshot,oldQuotes);
+  const quotes=mergeManualPrices(snapshot,oldQuotes,previous);
   if(quotes&&quotes!==oldQuotes){await saveDailyQuotes(quotes);await recordOperation({kind:'quote-input',cause:'import',result:'geverifieerde Excelkoers verwerkt',detail:'Geen Marketstack-aanvraag; dagelijkse vergrendeling behouden.'});}
   // Initialise missing free reference series on administrator import, never on a member visit.
   // This does not request stock/index data or spend Marketstack credits.
@@ -251,7 +256,7 @@ async function publishPendingLocked(id: string): Promise<Snapshot | null> {
 /** Both imports and the single daily quote job publish exactly the same risk results. */
 export async function refreshRiskReport(snapshot:Snapshot,quotes:DailyQuotes|null){
  const {calculateRiskReport}=await import("./risk-report");
- const daily=snapshot.unitLedger?(await redis().get<FundValuePoint[]>(FUND_DAILY_KEY)??[]).filter(p=>p.coverage==='verified'||p.coverage==='book'&&p.cashConfirmed===true):snapshot.ledger?await redis().get<FundValuePoint[]>(`${PREFIX}reconstruction:${snapshot.digest}:verified`)??[]:await getFundDailyValues();
+ const daily=await getFundDailyValues(snapshot);
  const report=calculateRiskReport(snapshot,quotes,daily);
  await integrationSet(`risk:${snapshot.digest}`,report);
  await integrationSet("onedrive-results-pending",true);
