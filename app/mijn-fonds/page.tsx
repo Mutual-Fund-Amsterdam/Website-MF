@@ -49,20 +49,30 @@ export default async function FundPage({ searchParams }: { searchParams: Promise
   const bookIssues=currentBookIssues(snapshot,fund);
   const lastReported=(snapshot.fundHistory??[]).filter(p=>p.fund===fund).sort((a,b)=>a.date.localeCompare(b.date)).at(-1);
   const bookPoint=currentBookPoint(snapshot,quotes,fund);
+  // A subtotal for display only. Official NAV and return history require every holding.
+  const unpriced = view.valued.filter(item => item.valueEur === null);
+  const onlyOciMissing = fund === 3 && unpriced.length > 0 && unpriced.every(({ position }) =>
+    position.ticker.toUpperCase() === "OCI" && position.exchange === "Euronext Amsterdam");
+  const pricedPositions = view.valued.filter(item => item.valueEur !== null).map(item => item.position);
+  const subtotal = onlyOciMissing
+    ? currentBookPoint({ ...snapshot, positions: pricedPositions }, quotes, fund)
+    : null;
+  const allocation = subtotal ? portfolioView(pricedPositions, cash, quotes) : view;
   const priceDates=positions.map(p=>quotes?.prices[quoteKey(p)]?.date);
   const commonPriceDate=priceDates.filter((d):d is string=>!!d).sort()[0];
   const useReported=bookIssues.length>0||!!lastReported&&(priceDates.some(d=>!d)||!commonPriceDate||commonPriceDate<=lastReported.date);
-  const displayedFundValue=snapshot.unitLedger?(bookPoint?.fundValue??null):useReported ? (lastReported?lastReported.nav*lastReported.totalUnits:null) : view.fundValue;
+  const displayedFundValue=snapshot.unitLedger?(bookPoint?.fundValue??subtotal?.fundValue??null):useReported ? (lastReported?lastReported.nav*lastReported.totalUnits:null) : view.fundValue;
   const history = ownFund ? memberValuesAtNav(member, snapshot, reconstructed) : [];
   // The summary and chart must use the same valuation and cashflow cutoff.
   const personalPoint = history.at(-1);
-  const personalValue = snapshot.unitLedger&&!bookPoint?null:personalPoint?.value ?? (ownFund ? member.sourceValue : null);
+  const personalValue = !ownFund ? null : subtotal
+    ? memberValuesAtNav(member, snapshot, [subtotal])[0]?.value ?? null
+    : snapshot.unitLedger && !bookPoint ? null : personalPoint?.value ?? member.sourceValue;
   const savedRisk=await integrationGet<RiskReport>(`risk:${snapshot.digest}`);
   const riskReport=savedRisk?.method==="risk-4"&&savedRisk.quotesAt===quotes?.fetchedAt?savedRisk:calculateRiskReport(snapshot,quotes,dailyFundValues);
   const risk=riskReport.funds[fund];
-  const stockShare = view.fundValue && view.stockValue !== null ? view.stockValue / view.fundValue : null;
-  const cashShare = view.fundValue && view.cashValue !== null ? view.cashValue / view.fundValue : null;
-  const otherShare = view.fundValue && view.otherValue ? view.otherValue / view.fundValue : 0;
+  const stockShare = allocation.fundValue && allocation.stockValue !== null ? allocation.stockValue / allocation.fundValue : null;
+  const cashShare = allocation.fundValue && allocation.cashValue !== null ? allocation.cashValue / allocation.fundValue : null;
   const largestSector = view.sectors[0];
   const largestPosition = view.valued.filter((item) => item.valueEur !== null).sort((a, b) => b.valueEur! - a.valueEur!)[0];
   const stockSeries = view.valued.map(({ position }) => ({ id: quoteKey(position), name: position.name, currency: position.currency, tradingViewSymbol: position.tradingViewSymbol, points: quotes?.history?.[quoteKey(position)] ?? [] }));
@@ -73,17 +83,19 @@ export default async function FundPage({ searchParams }: { searchParams: Promise
     <FundTabs member={member} active={fund}/>
 
     <div className={styles.cards}>
-      <article><span>Totale fondswaarde</span><strong>{displayedFundValue !== null ? eur(displayedFundValue) : "—"}</strong></article>
+      <article><span>{subtotal ? "Fondswaarde exclusief OCI" : "Totale fondswaarde"}</span><strong>{displayedFundValue !== null ? eur(displayedFundValue) : "—"}</strong></article>
       <article><span>Jouw participatie</span><strong>{ownFund && member.participation !== null ? pct(member.participation) : "—"}</strong></article>
-      <article><span>Jouw positie</span><strong>{personalValue !== null ? eur(personalValue) : "—"}</strong></article>
+      <article><span>{subtotal ? "Jouw positie exclusief OCI" : "Jouw positie"}</span><strong>{personalValue !== null ? eur(personalValue) : "—"}</strong></article>
     </div>
+
+    {subtotal && <p className={styles.notice}>Voor OCI ontbreekt een actuele koers. De bedragen hierboven en de verdeling hieronder zijn exclusief OCI. Je participatie telt voor het hele fonds.</p>}
 
     {!snapshot.unitLedger&&bookIssues.length>0&&<p className={styles.notice}>Een deel van de historische cijfers is nog niet beschikbaar.</p>}
 
     {ownFund && <MemberChart points={history} unavailableReason={cashIssues.length ? "De actuele waarde is nog niet beschikbaar." : undefined}/>}
 
     <section className={styles.panel}><div className={styles.sectionHeader}><div><p className="eyebrow">Fonds {fund}</p><h2>Actuele portefeuille.</h2></div><span className={styles.dataTag}>{positions.length} posities</span></div>
-      <div className={styles.tableScroll}><div className={styles.table}><div className={`${styles.row} ${styles.head}`}><span>Aandeel</span><span>Aantal</span><span>Slotkoers</span><span title="Verandering ten opzichte van de vorige handelsdag">Dag</span><span>Waarde</span><span>Fondsgewicht</span></div>
+      <div className={styles.tableScroll}><div className={styles.table}><div className={`${styles.row} ${styles.head}`}><span>Aandeel</span><span>Aantal</span><span>Slotkoers</span><span title="Verandering ten opzichte van de vorige handelsdag">Dag</span><span>Waarde</span><span>{subtotal ? "Gewicht excl. OCI" : "Fondsgewicht"}</span></div>
         {view.valued.map(({ position, quote, valueEur }, index) => {
           const prices = quotes?.history?.[quoteKey(position)] ?? [];
           // A calendar series can include weekend rows. Compare exchange closes on weekdays.
@@ -107,21 +119,21 @@ export default async function FundPage({ searchParams }: { searchParams: Promise
               {change === null ? "—" : dayLabel}
             </span>
             <span>{valueEur !== null ? eur(valueEur) : "—"}</span>
-            <span>{!cashIssues.length&&valueEur !== null && view.fundValue ? pct(valueEur / view.fundValue) : "—"}</span>
+            <span>{!cashIssues.length&&valueEur !== null && allocation.fundValue ? pct(valueEur / allocation.fundValue) : "—"}</span>
           </div>;
         })}
       </div></div>
-      {view.missing.length > 0 && <p className={styles.notice}>Voor {view.missing.length} {view.missing.length === 1 ? "positie" : "posities"} ontbreekt een passende koers of wisselkoers. Daarom zijn fondswegingen en de actuele fondswaarde nog niet volledig berekend.</p>}
+      {!subtotal && view.missing.length > 0 && <p className={styles.notice}>Voor {view.missing.length} {view.missing.length === 1 ? "positie" : "posities"} ontbreekt een passende koers of wisselkoers. Daarom zijn fondswegingen en de actuele fondswaarde nog niet volledig berekend.</p>}
     </section>
 
     <div className={styles.grid}>
       <section className={styles.panel}><p className="eyebrow">Liquiditeit</p><h2>Beschikbare cash.</h2><strong className={styles.bigNumber}>{!cashIssues.length&&view.cashValue !== null ? eur(Math.max(0, view.cashValue - 200)) : "Nog niet vastgesteld"}</strong></section>
-      <section className={styles.panel}><p className="eyebrow">Verdeling bezittingen</p><h2>Cash &amp; aandelen.</h2>{!cashIssues.length&&view.assetValue !== null && view.assetValue > 0 && stockShare !== null && cashShare !== null ? <Composition stocks={view.stockValue!} cash={view.cashValue!} other={view.otherValue??0} total={view.assetValue}/> : <div className={styles.compEmpty}>Verdeling verschijnt zodra cashstanden, koersen en wisselkoersen zijn aangesloten.</div>}</section>
+      <section className={styles.panel}><p className="eyebrow">Verdeling bezittingen</p><h2>{subtotal ? "Cash & aandelen excl. OCI." : "Cash & aandelen."}</h2>{!cashIssues.length&&allocation.assetValue !== null && allocation.assetValue > 0 && stockShare !== null && cashShare !== null ? <Composition stocks={allocation.stockValue!} cash={allocation.cashValue!} other={allocation.otherValue??0} total={allocation.assetValue}/> : <div className={styles.compEmpty}>Verdeling verschijnt zodra cashstanden, koersen en wisselkoersen zijn aangesloten.</div>}</section>
     </div>
 
     <div className={styles.grid}>
-      <section className={styles.panel}><p className="eyebrow">Spreiding</p><h2>Sectoren.</h2>{view.sectors.length ? <><div className={styles.sectorList}>{view.sectors.map((sector) => <div key={sector.name}><div><span>{sector.name}</span><b>{view.stockValue ? pct(sector.value / view.stockValue) : "—"}</b></div><progress max={view.stockValue ?? 1} value={sector.value}/></div>)}</div></> : <div className={styles.compEmpty}>Sectorverdeling verschijnt zodra koersen beschikbaar zijn.</div>}</section>
-      <section className={styles.panel}><p className="eyebrow">Risico</p><h2>Indicatoren.</h2>{cashIssues.length?<p className={styles.muted}>Risicocijfers zijn nog niet beschikbaar.</p>:<RiskIndicators risk={risk}/>}<div className={styles.riskSignals}>{!cashIssues.length&&cashShare !== null && <p>Cashgewicht: <b>{pct(cashShare)}</b>{cashShare > 0.2 ? " · boven signaleringsgrens 20%" : ""}</p>}{largestSector && view.stockValue !== null && <p>Grootste sector: <b>{largestSector.name} ({pct(largestSector.value / view.stockValue)})</b>{largestSector.value / view.stockValue > 0.35 ? " · boven signaleringsgrens 35%" : ""}</p>}{!cashIssues.length&&largestPosition && view.fundValue !== null && <p>Grootste positie: <b>{largestPosition.position.name} ({pct(largestPosition.valueEur! / view.fundValue)})</b></p>}</div></section>
+      <section className={styles.panel}><p className="eyebrow">Spreiding</p><h2>{subtotal ? "Sectoren excl. OCI." : "Sectoren."}</h2>{view.sectors.length ? <><div className={styles.sectorList}>{view.sectors.map((sector) => <div key={sector.name}><div><span>{sector.name}</span><b>{allocation.stockValue ? pct(sector.value / allocation.stockValue) : "—"}</b></div><progress max={allocation.stockValue ?? 1} value={sector.value}/></div>)}</div></> : <div className={styles.compEmpty}>Sectorverdeling verschijnt zodra koersen beschikbaar zijn.</div>}</section>
+      <section className={styles.panel}><p className="eyebrow">Risico</p><h2>Indicatoren.</h2>{cashIssues.length?<p className={styles.muted}>Risicocijfers zijn nog niet beschikbaar.</p>:<RiskIndicators risk={risk}/>}<div className={styles.riskSignals}>{!subtotal&&!cashIssues.length&&cashShare !== null && <p>Cashgewicht: <b>{pct(cashShare)}</b>{cashShare > 0.2 ? " · boven signaleringsgrens 20%" : ""}</p>}{largestSector && view.stockValue !== null && <p>Grootste sector: <b>{largestSector.name} ({pct(largestSector.value / view.stockValue)})</b>{largestSector.value / view.stockValue > 0.35 ? " · boven signaleringsgrens 35%" : ""}</p>}{!cashIssues.length&&largestPosition && view.fundValue !== null && <p>Grootste positie: <b>{largestPosition.position.name} ({pct(largestPosition.valueEur! / view.fundValue)})</b></p>}</div></section>
     </div>
 
     {cashIssues.length===0&&<FundChart comparisons={comparisonModes(reconstructed,quotes,fund===2?"2022-09-21":"2022-10-21")} fund={fund}/>}
