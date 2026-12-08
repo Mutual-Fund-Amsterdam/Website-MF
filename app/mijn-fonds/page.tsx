@@ -3,7 +3,6 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getDailyQuotes, getFundDailyValues, getMemberSession, integrationGet } from "@/lib/portal/store";
 import { quoteKey } from "@/lib/portal/marketstack";
-import { unsettledCashPeriods } from "@/lib/portal/dated-book";
 import { averageCost } from "@/lib/portal/position-cost";
 import { portfolioView } from "@/lib/portal/portfolio";
 import { memberValuesAtNav } from "@/lib/portal/member-history";
@@ -92,7 +91,6 @@ export default async function FundPage({ searchParams }: { searchParams: Promise
 
     {!snapshot.unitLedger&&bookIssues.length>0&&<p className={styles.notice}>Een deel van de historische cijfers is nog niet beschikbaar.</p>}
 
-    {unsettledCashPeriods(snapshot,fund).map(g=><p className={styles.notice} key={g.account+g.currency+g.from}>De historische fonds- en ledenwaarden vanaf {date(g.from)} tot de bevestigde stand van {date(g.until)} ontbreken. De boekingen op {g.account} in {g.currency} verklaren het verschil tussen de twee saldi nog niet volledig.</p>)}
     {ownFund && <MemberChart points={history} unavailableReason={cashIssues.length ? "De actuele waarde is nog niet beschikbaar." : undefined}/>}
 
     <section className={styles.panel}><div className={styles.sectionHeader}><div><p className="eyebrow">Fonds {fund}</p><h2>Actuele portefeuille.</h2></div><span className={styles.dataTag}>{positions.length} posities</span></div>
@@ -129,7 +127,6 @@ export default async function FundPage({ searchParams }: { searchParams: Promise
           </div>;
         })}
       </div></div>
-      <p className={styles.muted}>Het getoonde rendement vergelijkt de slotkoers met de gewogen aankoopprijs inclusief aankoopkosten, beide in de valuta van het aandeel. Wisselkoersresultaat tegenover de euro telt hierin niet mee. Deelverkopen behouden de gemiddelde kostprijs, splits verdelen die over het nieuwe aantal en na volledige verkoop begint een nieuwe positie. Dividend en gerealiseerde resultaten vallen erbuiten. Een streepje bij de aankoopprijs betekent dat de kostprijs ontbreekt.</p>
       {!subtotal && view.missing.length > 0 && <p className={styles.notice}>Voor {view.missing.length} {view.missing.length === 1 ? "positie" : "posities"} ontbreekt een passende koers of wisselkoers. Daarom zijn fondswegingen en de actuele fondswaarde nog niet volledig berekend.</p>}
     </section>
 
@@ -143,7 +140,7 @@ export default async function FundPage({ searchParams }: { searchParams: Promise
       <section className={styles.panel}><p className="eyebrow">Risico</p><h2>Indicatoren.</h2>{cashIssues.length?<p className={styles.muted}>Risicocijfers zijn nog niet beschikbaar.</p>:<RiskIndicators risk={risk}/>}<div className={styles.riskSignals}>{!subtotal&&!cashIssues.length&&cashShare !== null && <p>Cashgewicht: <b>{pct(cashShare)}</b>{cashShare > 0.2 ? " · boven signaleringsgrens 20%" : ""}</p>}{largestSector && view.stockValue !== null && <p>Grootste sector: <b>{largestSector.name} ({pct(largestSector.value / view.stockValue)})</b>{largestSector.value / view.stockValue > 0.35 ? " · boven signaleringsgrens 35%" : ""}</p>}{!cashIssues.length&&largestPosition && view.fundValue !== null && <p>Grootste positie: <b>{largestPosition.position.name} ({pct(largestPosition.valueEur! / view.fundValue)})</b></p>}</div></section>
     </div>
 
-    {cashIssues.length===0&&<FundChart cashGaps={unsettledCashPeriods(snapshot,fund)} comparisons={comparisonModes(reconstructed,quotes,fund===2?"2022-09-21":"2022-10-21")} fund={fund}/>}
+    {cashIssues.length===0&&<FundChart comparisons={comparisonModes(reconstructed,quotes,fund===2?"2022-09-21":"2022-10-21")} fund={fund}/>}
     <StockCharts key={query.aandeel ?? "eerste"} stocks={stockSeries} initialSelected={query.aandeel}/>
     <FeedbackForm fund={fund}/>
   </div></main>;

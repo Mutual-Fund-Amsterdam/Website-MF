@@ -5,11 +5,12 @@ import ChartPeriod,{calendarPeriods,visibleDays,type CalendarPeriod} from "@/com
 import ChartFrame from "@/components/portal/chart-frame";
 import type { MemberHistoryPoint } from "@/lib/portal/member-history";
 import {memberCalendar} from '@/lib/portal/member-calendar';
-import {CartesianGrid,ComposedChart,Line,ResponsiveContainer,Tooltip,XAxis,YAxis} from 'recharts';
+import {CartesianGrid,ComposedChart,Line,ReferenceDot,ResponsiveContainer,Tooltip,XAxis,YAxis} from 'recharts';
 import styles from "./page.module.css";
 
 export default function MemberChart({points}: { points: MemberHistoryPoint[]; unavailableReason?: string }) {
-  const end=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Amsterdam'}).format(new Date());
+  const latest=points.at(-1);
+  const end=latest?.date ?? new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Amsterdam'}).format(new Date());
   const [period,setPeriod]=useState<CalendarPeriod>("all");
   const shown=visibleDays(memberCalendar(points,end),period);
   return <ChartFrame title="Jouw verloop"><section className={styles.panel}>
@@ -26,8 +27,9 @@ export default function MemberChart({points}: { points: MemberHistoryPoint[]; un
         const money=(v:number|null)=>v===null?'Niet beschikbaar':v.toLocaleString('nl-NL',{style:'currency',currency:'EUR'});
         return <div style={{background:'#222529',border:'1px solid rgba(233,229,218,.2)',color:'#f3f1ec',padding:10}}><p>{new Date(point.timestamp).toLocaleDateString('nl-NL',{dateStyle:'long'})}</p><p style={{color:'#5893b1'}}>Waarde: {money(point.value)}</p><p style={{color:'#c9cdd2'}}>Netto inleg: {money(point.netInleg)}</p></div>;
       }}/>
-      <Line name="Waarde" type="linear" dataKey="value" connectNulls={false} stroke="#5893b1" strokeWidth={2} dot={false} activeDot={{r:4}} isAnimationActive={false}/>
+      <Line name="Waarde" type="linear" dataKey="value" connectNulls stroke="#5893b1" strokeWidth={2} dot={false} activeDot={{r:4}} isAnimationActive={false}/>
       <Line name="Netto inleg" type="stepAfter" dataKey="netInleg" connectNulls={false} stroke="#c9cdd2" strokeWidth={2} dot={false} isAnimationActive={false}/>
+      {latest && <ReferenceDot x={Date.parse(latest.date)} y={latest.value} r={4} fill="#5893b1" stroke="#f3f1ec"/>}
     </ComposedChart></ResponsiveContainer></div>
   </section></ChartFrame>;
 }
