@@ -2,7 +2,7 @@ import type {DailyQuotes,FundNumber,Snapshot} from "./types";
 import {holdingsAt} from "./ledger.ts";
 
 // Public issuer disclosures. These model adjustments never write to the source ledger.
-const disclosed=[
+export const disclosedSplits=[
  {symbol:"CRWD",date:"2026-07-02",factor:4,source:"https://ir.crowdstrike.com/news-releases/news-release-details/crowdstrike-reports-first-quarter-fiscal-year-2027-financial/"},
  {symbol:"IBKR",date:"2025-06-18",factor:4,source:"https://www.sec.gov/Archives/edgar/data/1381197/000138119725000078/ibkr-8k_20250630er.htm"},
  {symbol:"PANW",date:"2024-12-16",factor:2,source:"https://paloaltonetworks.gcs-web.com/investor-resources/investor-faqs"},
@@ -14,7 +14,7 @@ export type ModelSplit={symbol:string;date:string;factor:number};
 /** Some provider series change their price basis a few days before the legal ex-date.
  * Bind a correction only to a disclosed split and a matching observed price discontinuity. */
 export function modelSplits(snapshot:Snapshot,quotes:DailyQuotes):ModelSplit[]{
- const result=disclosed.map(action=>{
+ const result=disclosedSplits.map(action=>{
   const meta=quotes.historicalInstruments?.find(p=>p.ticker===action.symbol)??snapshot.positions.find(p=>p.ticker===action.symbol);
   const rows=meta?quotes.history?.[`${meta.exchange}:${meta.ticker.toUpperCase()}`]??[]:[];
   const candidates=rows.slice(1).map((p,i)=>({date:p.date,ratio:p.close/rows[i].close,previous:rows[i].date})).filter(p=>Math.abs(Date.parse(p.date)-Date.parse(action.date))<=7*86400000&&Date.parse(p.date)-Date.parse(p.previous)<=7*86400000&&Math.abs(Math.log(p.ratio*action.factor))<Math.log(1.4));

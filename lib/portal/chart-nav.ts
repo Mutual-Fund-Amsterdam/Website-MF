@@ -11,7 +11,7 @@ export function chartNav(snapshot: Snapshot, quotes: DailyQuotes | null, fund: F
   }
   for (const p of daily) {
     if (p.fund !== fund) continue;
-    if (p.coverage === "verified" || (p.coverage === "book" && p.cashConfirmed && snapshot.unitLedger && p.date >= snapshot.unitLedger.asOf[fund])) add(p.date, p.nav);
+    if (p.coverage === "verified" || (!snapshot.cashObservations && p.coverage === "book" && p.cashConfirmed && snapshot.unitLedger && p.date >= snapshot.unitLedger.asOf[fund])) add(p.date, p.nav);
   }
   for (const p of snapshot.valuationReferences ?? []) {
     if (p.fund === fund) add(p.date, p.nav);

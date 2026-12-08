@@ -6,6 +6,7 @@ const position=(ticker='AAA',quantity=1)=>({fund:1,ticker,name:ticker,quantity,e
 const c={fund:1,ingEur:0,brokerEur:0,brokerUsd:0,brokerCad:0,otherEur:0,ingAsOf:dates.at(-1),brokerAsOf:dates.at(-1),otherAsOf:dates.at(-1)};
 const snapshot={schema:1,digest:'fixture',members:[],positions:[position()],cash:[c],fundHistory:[],warnings:[]};
 const quotes={fetchedAt:'2026-10-23T05:15:00Z',prices:{'Euronext Amsterdam:AAA':{symbol:'AAA',currency:'EUR',exchange:'XAMS',date:dates.at(-1),close:100}},history:{'Euronext Amsterdam:AAA':series},benchmark:{name:'S&P 500',points:series,latest:series.at(-1)},eurUsdHistory:dates.map(date=>({date,close:1})),estrHistory:dates.map(date=>({date,close:2})),fx:{USD:{currency:'USD',date:dates.at(-1),perEuro:1}}};
+Date.now=()=>Date.parse("2026-10-23T12:00:00Z");
 const first=currentPortfolioRisk(snapshot,quotes,1);assert.ok(Math.abs(first.beta-1)<1e-9);assert.ok(first.volatility>0);assert.ok(first.sharpe!==null);assert.equal(first.observations,dates.length-1);
 const actual=historicalDailyRisk(series.map(p=>({date:p.date,nav:p.close})),quotes);for(const metric of ['beta','volatility','sharpe','maxDrawdown'])assert.ok(Math.abs(first[metric]-actual[metric])<1e-9,metric);
 const half=structuredClone(snapshot);half.cash[0].ingEur=100;const diluted=currentPortfolioRisk(half,quotes,1);assert.ok(Math.abs(diluted.beta-.5)<1e-9,'Cash changes current beta immediately');

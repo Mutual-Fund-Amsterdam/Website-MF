@@ -12,7 +12,7 @@ export type BrokerEvent = {
   nativeCash: number | null; assetClass: string; exchange: string; status: string;
   source: string; sourceHash: string; sourceRow: number;
   processing?: string; newSymbol?: string; factor?: number | null;
-  cashCurrency?: string; cashDelta?: number | null; settlementDate?: string;
+  basisNative?: number; cashCurrency?: string; cashDelta?: number | null; settlementDate?: string;
 };
 export type MemberCheck = { id: string; fund: FundNumber; sourceValue: number | null; sourceFirstEntry: string | null; sourceId: string;sourceUnits?:number;sourceUnitTolerance?:number };
 export type ReconstructionLedger = { bank: BankEvent[]; broker: BrokerEvent[]; members: MemberCheck[] };

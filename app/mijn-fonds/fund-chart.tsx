@@ -6,7 +6,7 @@ import {CartesianGrid,ComposedChart,Line,ReferenceLine,ResponsiveContainer,Toolt
 import {chartPeriod,comparisonChartRows,type FundChartPeriod,type MeetingComparison} from "@/lib/portal/comparison";
 import styles from "./page.module.css";
 
-export default function FundChart({comparisons,fund}: {comparisons:{year:MeetingComparison;historical:MeetingComparison};fund:number}){
+export default function FundChart({comparisons,fund,cashGaps=[]}: {cashGaps?:{from:string;until:string}[];comparisons:{year:MeetingComparison;historical:MeetingComparison};fund:number}){
  const [mode,setMode]=useState<"year"|"historical">("year");
  const comparison=comparisons[mode];
  const [period,setPeriod]=useState<FundChartPeriod>("all");
@@ -21,6 +21,7 @@ export default function FundChart({comparisons,fund}: {comparisons:{year:Meeting
  const observations = new Map(rows.map(p => [p.date,p]));
  const benchmarkDates = new Map(comparison.benchmarkHistory?.map(p => [p.date,p.benchmark]));
  const chartRows=comparisonChartRows({...comparison,points:rows},gap?[conflict.from,conflict.to]:[]);
+ for(const row of chartRows)if(cashGaps.some(g=>row.date>=g.from&&row.date<g.until)&&!observations.has(row.date)){row.fund=null;row.lineFund=null;}
  const pct=(v:number)=>`${(v*100).toLocaleString("nl-NL",{maximumFractionDigits:2})}%`;
  const date=(v:string)=>new Intl.DateTimeFormat("nl-NL",{dateStyle:"medium"}).format(new Date(v+"T12:00:00"));
  return <ChartFrame title="Fondsrendement"><section className={styles.panel}><p className="eyebrow">Historische ontwikkeling</p><h2>Fondsrendement.</h2>
@@ -44,7 +45,7 @@ export default function FundChart({comparisons,fund}: {comparisons:{year:Meeting
        <p>S&amp;P 500: {benchmark == null ? "Geen benchmarkstand" : pct(benchmark)}</p>
      </div>;
    }}/>
-   <Line type="linear" dataKey="lineFund" name={`Fonds ${fund}`} stroke="#5893b1" dot={false} isAnimationActive={false} connectNulls/>
+   <Line type="linear" dataKey="lineFund" name={`Fonds ${fund}`} stroke="#5893b1" dot={false} isAnimationActive={false} connectNulls={!cashGaps.length}/>
    <Line type="linear" dataKey="benchmark" name="S&P 500 (EUR)" stroke="#c9cdd2" dot={false} isAnimationActive={false} connectNulls/>
   </ComposedChart></ResponsiveContainer></div>:<p className={styles.muted}>Voor deze periode zijn nog geen fondswaarden beschikbaar.</p>}
   <p className={styles.chartCaption}>De lijnen verbinden de beschikbare meetpunten. {comparison.dailyFrom?"Binnen dit fondsjaar zijn tussenliggende deelwaarden geschat. ":""}{mode==="year"&&rows[0]?.estimated?"De deelwaarde op de eerste meeting is nog niet bevestigd. ":""}{gap?`De boekingsvolgorde is onzeker tussen ${date(conflict.from)} en ${date(conflict.to)}. De lijn overbrugt deze twee bronstanden. `:""}{rows.length>0?`Peildatum: ${date(rows.at(-1)!.date)}.`:""}</p>

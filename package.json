@@ -6,7 +6,8 @@
     "dev": "node scripts/preview-dev.mjs",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "test:portefeuille": "node --import ./scripts/register-types.mjs scripts/verify-position-reconciliation.mjs"
   },
   "dependencies": {
     "@fontsource/fraunces": "^5.2.9",

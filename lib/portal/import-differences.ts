@@ -54,6 +54,9 @@ function facts(s: Snapshot) {
     records(group,"Ledenmutatie",(s.transactions ?? []).filter(p=>p.fund===fund).map(p=>[p.date+" · "+p.memberId,p.amount+" EUR · "+p.units+" deelbewijzen · NAV "+p.nav+" · "+p.source]));
     for (const [key,value] of Object.entries(s.risk?.[fund] ?? {})) add(group,"risk/"+key,"Risico · "+key,value);
   }
+  records("Waarderingsbronnen","Kostbasis",(s.ledger?.broker??[]).filter(e=>e.basisNative!==undefined).map(e=>[e.fund+" · "+e.symbol+" · "+e.date,e.basisNative+" "+e.currency]));
+  records("Waarderingsbronnen","Cashstand",(s.cashObservations??[]).map(o=>[[o.fund,o.account,o.currency,o.date].join(" · "),String(o.amount)]));
+  records("Waarderingsbronnen","ECB",Object.entries(s.referenceFx??{}).flatMap(([c,rows])=>rows.map(p=>[c+" · "+p.date,String(p.close)] as [string,string])));
   records("Koershistorie","Slotkoers",(s.manualPrices ?? []).map(p=>[p.symbol+" · "+p.exchange+" · "+p.date,
     p.close+" "+p.currency+(p.adjustedClose !== undefined ? " · aangepast "+p.adjustedClose : "")+" · "+p.source]));
   return rows;

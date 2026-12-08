@@ -1,4 +1,5 @@
 import type {DailyQuotes,FundHistoryPoint,FundNumber,Position,Snapshot} from "./types";
+import {datedBookHistory} from "./dated-book";
 import {quoteKey} from "./marketstack";
 
 import {cashReviewIssues} from './cash-review';
@@ -18,6 +19,7 @@ export function currentBookIssues(snapshot:Snapshot,fund:FundNumber):string[]{
 /** Dated valuations of the supplied book. These are model anchors, never approved administration. */
 export function currentFundHistory(snapshot:Snapshot,quotes:DailyQuotes,fund:FundNumber):FundHistoryPoint[]{
  if(currentBookIssues(snapshot,fund).length||cashReviewIssues(snapshot,fund).length)return [];
+ if(snapshot.cashObservations?.length&&snapshot.unitLedger)return datedBookHistory(snapshot,quotes,fund);
  const reported=(snapshot.fundHistory??[]).filter(p=>p.fund===fund).sort((a,b)=>a.date.localeCompare(b.date));
  const sourceDates=[snapshot.requestedDate,...(snapshot.cash??[]).filter(c=>c.fund===fund).flatMap(c=>[c.ingAsOf,c.brokerAsOf]),...(snapshot.ledger?.bank??[]).filter(e=>e.fund===fund&&e.kind==="Banksluiting").map(e=>e.date)].filter((d):d is string=>!!d);
  // A later administration checkpoint does not change the immutable import
