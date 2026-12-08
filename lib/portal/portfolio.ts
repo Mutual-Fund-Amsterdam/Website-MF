@@ -1,5 +1,5 @@
 import { quoteKey } from "./marketstack";
-import type { Cash, DailyQuotes, Position } from "./types";
+import type { Cash, DailyQuote, DailyQuotes, Position } from "./types";
 
 const knownSectors: Record<string, string> = {
   ASML: "Technologie", CTPNV: "Vastgoed", PRX: "Communicatie", CCJ: "Energie",
@@ -24,13 +24,27 @@ export function euroValue(amount: number, currency: string, quotes: DailyQuotes 
   return rate && rate > 0 && age >= 0 && age <= 8 * 86_400_000 ? amount / rate : null;
 }
 
+// Fonds 3 carries the delisted OCI holding at its closing price on the final trading day.
+function ociClosingQuote(position: Position, quotes: DailyQuotes | null): DailyQuote | null {
+  const key = quoteKey(position);
+  if (!quotes || position.fund !== 3 || key !== "Euronext Amsterdam:OCI" || position.currency !== "EUR") return null;
+  const finalDate = "2026-11-26";
+  const cached = quotes.prices[key];
+  const point = cached?.date === finalDate && cached.currency === "EUR"
+    ? cached : quotes.history?.[key]?.find(p => p.date === finalDate);
+  if (!point || !Number.isFinite(point.close) || point.close <= 0) return null;
+  return { symbol: position.ticker, exchange: "XAMS", currency: "EUR", close: point.close, date: point.date };
+}
+
 export function portfolioView(positions: Position[], cash: Cash | undefined, quotes: DailyQuotes | null) {
   const valued = positions.map((position) => {
     const candidate = quotes?.prices[quoteKey(position)] ?? null;
     const quoteAge = candidate ? Date.now() - Date.parse(`${candidate.date}T00:00:00Z`) : Infinity;
-    const quote = quoteAge >= 0 && quoteAge <= 8 * 86_400_000 ? candidate : null;
+    const fresh = quoteAge >= 0 && quoteAge <= 8 * 86_400_000 ? candidate : null;
+    const closingQuote = fresh ? null : ociClosingQuote(position, quotes);
+    const quote = fresh ?? closingQuote;
     const valueEur = quote ? euroValue(position.quantity * quote.close, quote.currency, quotes) : null;
-    return { position, quote, valueEur, sector: sectorOf(position) };
+    return { position, quote, usesClosingQuote: closingQuote !== null, valueEur, sector: sectorOf(position) };
   });
   const stockComplete = valued.every((item) => item.valueEur !== null);
   const stockValue = stockComplete ? valued.reduce((sum, item) => sum + item.valueEur!, 0) : null;
